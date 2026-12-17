@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="AntForm" default="all" basedir=".">
+  <description>Every target hands ALL selected files to its script in ONE call (&lt;apply parallel="true"&gt;).
+Select files with any mix of:
+    input, input2, input3...   one pattern each, e.g. -Dinput="../data/*.x3d" -Dinput2="../physics/**/*.json"
+    dir, includes, excludes    Ant fileset: -Ddir=.. -Dincludes="data/*.x3d,personal/*.x3dj" -Dexcludes="**/old/**"
+    dir2/includes2/excludes2   (and 3...) further filesets
+    inputlist                  comma-separated literal files (NetBeans multi-select)
+Options:
+    parallel=false             run the script once per file instead
+    maxparallel=N              at most N files per call (long command lines, Windows)
+    failonerror=false          keep going when the script fails
+    script.args                extra arguments placed before the files
+    shell                      interpreter for the scripts (default bash)
+Patterns use Ant syntax (* ? ** , comma-separated); no {a,b} braces. Files reach the script as
+absolute paths. Paths are relative to this folder.
+
+  ant -projecthelp
+  ant TARGET -Dinput="../data/*.x3d"
+  ant TARGET -Dinput="../data/*.x3d" -Dinput2="../personal/*.x3dj" -Dinput3="../physics/**/*.json"
+  ant TARGET -Ddir=.. -Dincludes="data/*.x3d,personal/*.x3dj,physics/**/*.json"
+  ant TARGET -Dinput="../data/*.x3d" -Dparallel=false -Dscript.args="--verbose"
+  ant list-input -Dinput="../data/*.x3d"           (preview the files that would be passed)
+  ant run-target -Dtarget=TARGET -Dinput=...        (or omit -Dtarget to be prompted)
+  ant all</description>
+
+  <property name="shell" value="bash"/>
+  <property name="inputlist" value=""/>
+  <property name="failonerror" value="true"/>
+  <property name="maxparallel" value="-1"/>
+  <property name="script.args" value=""/>
+
+  <!-- -Dinput[N]="dir/pattern" is split into dir[N] and includes[N] (unless those were given with -D) -->
+  <target name="parse-input" if="input">
+    <loadresource property="dir"><string value="${input}"/>
+      <filterchain><tokenfilter><replaceregex pattern="^((?:[^*?]*/)?)(.*)$" replace="\1"/></tokenfilter></filterchain>
+    </loadresource>
+    <loadresource property="includes"><string value="${input}"/>
+      <filterchain><tokenfilter><replaceregex pattern="^((?:[^*?]*/)?)(.*)$" replace="\2"/></tokenfilter></filterchain>
+    </loadresource>
+  </target>
+  <target name="parse-input2" if="input2">
+    <loadresource property="dir2"><string value="${input2}"/>
+      <filterchain><tokenfilter><replaceregex pattern="^((?:[^*?]*/)?)(.*)$" replace="\1"/></tokenfilter></filterchain>
+    </loadresource>
+    <loadresource property="includes2"><string value="${input2}"/>
+      <filterchain><tokenfilter><replaceregex pattern="^((?:[^*?]*/)?)(.*)$" replace="\2"/></tokenfilter></filterchain>
+    </loadresource>
+  </target>
+  <target name="parse-input3" if="input3">
+    <loadresource property="dir3"><string value="${input3}"/>
+      <filterchain><tokenfilter><replaceregex pattern="^((?:[^*?]*/)?)(.*)$" replace="\1"/></tokenfilter></filterchain>
+    </loadresource>
+    <loadresource property="includes3"><string value="${input3}"/>
+      <filterchain><tokenfilter><replaceregex pattern="^((?:[^*?]*/)?)(.*)$" replace="\2"/></tokenfilter></filterchain>
+    </loadresource>
+  </target>
+  <target name="init-selection" depends="parse-input,parse-input2,parse-input3"/>
+
+  <macrodef name="run-script">
+    <attribute name="script"/>
+    <attribute name="defargs" default=""/>
+    <attribute name="defdir" default=""/>
+    <attribute name="definc" default=""/>
+    <attribute name="defparallel" default="true"/>
+    <sequential>
+      <local name="eff.dir"/> <local name="eff.inc"/> <local name="eff.exc"/>
+      <condition property="eff.dir" value="${dir}"><and><isset property="dir"/><length string="${dir}" when="greater" length="0"/></and></condition>
+      <condition property="eff.dir" value="@{defdir}"><not><equals arg1="@{defdir}" arg2=""/></not></condition>
+      <property name="eff.dir" value="."/>
+      <condition property="eff.inc" value="${includes}"><isset property="includes"/></condition>
+      <condition property="eff.inc" value="@{definc}"><not><equals arg1="@{definc}" arg2=""/></not></condition>
+      <property name="eff.inc" value="__sh2ant_none__"/>
+      <condition property="eff.exc" value="${excludes}" else=""><isset property="excludes"/></condition>
+      <local name="eff.dir2"/> <local name="eff.inc2"/> <local name="eff.exc2"/>
+      <condition property="eff.dir2" value="${dir2}"><and><isset property="dir2"/><length string="${dir2}" when="greater" length="0"/></and></condition>
+      <property name="eff.dir2" value="."/>
+      <condition property="eff.inc2" value="${includes2}"><isset property="includes2"/></condition>
+      <property name="eff.inc2" value="__sh2ant_none__"/>
+      <condition property="eff.exc2" value="${excludes2}" else=""><isset property="excludes2"/></condition>
+      <local name="eff.dir3"/> <local name="eff.inc3"/> <local name="eff.exc3"/>
+      <condition property="eff.dir3" value="${dir3}"><and><isset property="dir3"/><length string="${dir3}" when="greater" length="0"/></and></condition>
+      <property name="eff.dir3" value="."/>
+      <condition property="eff.inc3" value="${includes3}"><isset property="includes3"/></condition>
+      <property name="eff.inc3" value="__sh2ant_none__"/>
+      <condition property="eff.exc3" value="${excludes3}" else=""><isset property="excludes3"/></condition>
+      <local name="has.selection"/>
+      <condition property="has.selection"><or><not><equals arg1="${eff.inc}" arg2="__sh2ant_none__"/></not><not><equals arg1="${eff.inc2}" arg2="__sh2ant_none__"/></not><not><equals arg1="${eff.inc3}" arg2="__sh2ant_none__"/></not><length string="${inputlist}" when="greater" length="0"/></or></condition>
+      <local name="eff.parallel"/>
+      <condition property="eff.parallel" value="${parallel}"><isset property="parallel"/></condition>
+      <property name="eff.parallel" value="@{defparallel}"/>
+      <local name="eff.skip"/>
+      <condition property="eff.skip" value="true" else="false"><isset property="has.selection"/></condition>
+      <local name="files.missing"/>
+      <pathconvert property="files.missing" pathsep=", " setonempty="false">
+        <difference>
+          <filelist dir="${basedir}" files="${inputlist}"/>
+          <restrict><filelist dir="${basedir}" files="${inputlist}"/><exists/></restrict>
+        </difference>
+      </pathconvert>
+      <fail if="files.missing" message="Not found in -Dinputlist: ${files.missing} (inputlist takes literal files; use -Dinput or -Ddir/-Dincludes for patterns)"/>
+      <local name="eff.count"/>
+      <resourcecount property="eff.count">
+        <union>
+          <fileset dir="${eff.dir}" includes="${eff.inc}" excludes="${eff.exc}" erroronmissingdir="false"/>
+          <fileset dir="${eff.dir2}" includes="${eff.inc2}" excludes="${eff.exc2}" erroronmissingdir="false"/>
+          <fileset dir="${eff.dir3}" includes="${eff.inc3}" excludes="${eff.exc3}" erroronmissingdir="false"/>
+          <restrict><filelist dir="${basedir}" files="${inputlist}"/><exists/></restrict>
+        </union>
+      </resourcecount>
+      <fail message="No files selected. dir=${eff.dir} includes=${eff.inc} inputlist=${inputlist}">
+        <condition><and><isset property="has.selection"/><equals arg1="${eff.count}" arg2="0"/></and></condition>
+      </fail>
+      <apply executable="${shell}" dir="${basedir}" parallel="${eff.parallel}" maxparallel="${maxparallel}"
+             failonerror="${failonerror}" skipemptyfilesets="${eff.skip}" verbose="true">
+        <fileset dir="${eff.dir}" includes="${eff.inc}" excludes="${eff.exc}" erroronmissingdir="false"/>
+        <fileset dir="${eff.dir2}" includes="${eff.inc2}" excludes="${eff.exc2}" erroronmissingdir="false"/>
+        <fileset dir="${eff.dir3}" includes="${eff.inc3}" excludes="${eff.exc3}" erroronmissingdir="false"/>
+        <filelist dir="${basedir}" files="${inputlist}"/>
+        <arg value="@{script}"/>
+        <arg line="@{defargs}"/>
+        <arg line="${script.args}"/>
+        <srcfile/>
+      </apply>
+    </sequential>
+  </macrodef>
+
+  <target name="list-input" depends="init-selection" description="Preview the files selected by -Dinput / -Ddir / -Dinputlist">
+    <local name="eff.dir"/> <local name="eff.inc"/> <local name="eff.exc"/>
+    <condition property="eff.dir" value="${dir}"><and><isset property="dir"/><length string="${dir}" when="greater" length="0"/></and></condition>
+    <condition property="eff.dir" value=""><not><equals arg1="" arg2=""/></not></condition>
+    <property name="eff.dir" value="."/>
+    <condition property="eff.inc" value="${includes}"><isset property="includes"/></condition>
+    <condition property="eff.inc" value=""><not><equals arg1="" arg2=""/></not></condition>
+    <property name="eff.inc" value="__sh2ant_none__"/>
+    <condition property="eff.exc" value="${excludes}" else=""><isset property="excludes"/></condition>
+    <local name="eff.dir2"/> <local name="eff.inc2"/> <local name="eff.exc2"/>
+    <condition property="eff.dir2" value="${dir2}"><and><isset property="dir2"/><length string="${dir2}" when="greater" length="0"/></and></condition>
+    <property name="eff.dir2" value="."/>
+    <condition property="eff.inc2" value="${includes2}"><isset property="includes2"/></condition>
+    <property name="eff.inc2" value="__sh2ant_none__"/>
+    <condition property="eff.exc2" value="${excludes2}" else=""><isset property="excludes2"/></condition>
+    <local name="eff.dir3"/> <local name="eff.inc3"/> <local name="eff.exc3"/>
+    <condition property="eff.dir3" value="${dir3}"><and><isset property="dir3"/><length string="${dir3}" when="greater" length="0"/></and></condition>
+    <property name="eff.dir3" value="."/>
+    <condition property="eff.inc3" value="${includes3}"><isset property="includes3"/></condition>
+    <property name="eff.inc3" value="__sh2ant_none__"/>
+    <condition property="eff.exc3" value="${excludes3}" else=""><isset property="excludes3"/></condition>
+    <local name="has.selection"/>
+    <condition property="has.selection"><or><not><equals arg1="${eff.inc}" arg2="__sh2ant_none__"/></not><not><equals arg1="${eff.inc2}" arg2="__sh2ant_none__"/></not><not><equals arg1="${eff.inc3}" arg2="__sh2ant_none__"/></not><length string="${inputlist}" when="greater" length="0"/></or></condition>
+    <local name="eff.listing"/>
+    <pathconvert property="eff.listing" pathsep="${line.separator}" setonempty="true">
+      <union>
+        <fileset dir="${eff.dir}" includes="${eff.inc}" excludes="${eff.exc}" erroronmissingdir="false"/>
+        <fileset dir="${eff.dir2}" includes="${eff.inc2}" excludes="${eff.exc2}" erroronmissingdir="false"/>
+        <fileset dir="${eff.dir3}" includes="${eff.inc3}" excludes="${eff.exc3}" erroronmissingdir="false"/>
+        <filelist dir="${basedir}" files="${inputlist}"/>
+      </union>
+    </pathconvert>
+    <echo message="${eff.listing}"/>
+  </target>
+
+  <target name="ask-target" unless="target">
+    <input message="Target to run:" addproperty="target" validargs="make,runsh2ant"/>
+  </target>
+  <target name="run-target" depends="ask-target" description="Run -Dtarget=NAME (prompts if unset) on the selected files">
+    <antcall target="${target}" inheritall="true" inheritrefs="true"/>
+  </target>
+
+  <!-- make.sh
+       depends=   : none
+       calls      : none
+       tools      : dirname, do_download, do_jar, do_native, find_graal, java, mkdir, or, rm
+       files      : $APP.jar, AntForm.java, build.xml, build/manifest.txt -->
+  <target name="make" depends="init-selection" description='Build helper for AntForm (Linux, macOS, MSYS2/Git-Bash on Windows). ./make.sh download   download Apache Ant + Oracle GraalVM into ./tools ./make.sh jar        compile AntForm.java -&gt; antform.jar ./make.sh native     compile antform.jar -&gt; native binary ./antform  (needs GraalVM) ./make.sh run [...]  run antform.jar ./make.sh all        download (if GraalVM is missing) + jar + native ./make.sh clean Native image on Windows also needs the MSVC build tools: start your shell from an "x64 Native Tools Command Prompt" (e.g.  msys2_shell.cmd -use-full-path).  [-Dinput=PATTERN ...]'>
+    <run-script script="make.sh"/>
+  </target>
+
+  <!-- runsh2ant.sh
+       depends=   : none
+       calls      : none
+       tools      : python
+       files      : ./build.xml, sh2ant.py -->
+  <target name="runsh2ant" depends="init-selection" description="Runs runsh2ant.sh  [-Dinput=PATTERN ...]">
+    <run-script script="runsh2ant.sh"/>
+  </target>
+
+  <target name="all" depends="make,runsh2ant" description="Run every script in dependency order"/>
+</project>
