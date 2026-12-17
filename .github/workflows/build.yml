@@ -80,7 +80,7 @@ jobs:
 
       - name: Build native binary (${{ matrix.target }})
         shell: bash
-        run: ./make.sh native "${{ matrix.target }}"
+        run: ./make.sh all "${{ matrix.target }}"
 
       - uses: actions/upload-artifact@v4
         with:
