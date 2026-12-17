@@ -7,7 +7,7 @@ Then proceed:
 ```
 ./antform
 ```
-If you see a link popu up instead of a web browser, copy and paste it into a web browser (CTRL-click may work).
+If you see a link popup instead of a web browser, copy and paste it into a web browser (CTRL-click may work).
 Or... run the Swing version:
 ```
 ./make.sh run
