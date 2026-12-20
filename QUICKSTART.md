@@ -13,7 +13,7 @@ Or... run the Swing version:
 ./make.sh run
 ```
 
-# binarie for other Linuxes
+# binaries for other Linuxes
 ```
 ./make.sh native linux-amd64-static
 ./make.sh native linux-arm64
